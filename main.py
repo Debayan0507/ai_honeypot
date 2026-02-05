@@ -8,56 +8,53 @@ from agent import agent_reply
 from memory import store_message, get_history
 from extractor import extract_intel
 
-# -----------------------------
-# Init
-# -----------------------------
-scam_sessions = set()
-
+# Load env variables
 load_dotenv()
+
 API_KEY = os.getenv("HONEYPOT_API_KEY")
 
 app = FastAPI()
 
+# Store scam sessions
+scam_sessions = set()
 
-# -----------------------------
-# ROOT (Browser test)
-# -----------------------------
+
 @app.get("/")
 def root():
-    return {
-        "message": "AI Honeypot API Running",
-        "endpoint": "/honeypot",
-        "method": "POST"
-    }
+    return {"status": "AI Honeypot API Running"}
 
 
-# -----------------------------
-# GET Honeypot (Health check)
-# -----------------------------
 @app.get("/honeypot")
-def honeypot_status():
+def honeypot_info():
     return {
         "status": "Active",
         "message": "Send POST request with conversation data"
     }
 
 
-# -----------------------------
-# POST Honeypot (Main Endpoint)
-# -----------------------------
 @app.post("/honeypot")
-def honeypot(data: dict, x_api_key: str = Header(None)):
+def honeypot(data: dict, x_api_key: str = Header(default=None)):
 
-    if x_api_key != API_KEY:
-        raise HTTPException(status_code=401, detail="Unauthorized")
+    # Optional API key check (hackathon-safe)
+    if API_KEY:
+        if x_api_key != API_KEY:
+            raise HTTPException(status_code=401, detail="Unauthorized")
 
-    convo_id = data["conversation_id"]
-    message = data["message"]
+    # Safe field extraction
+    convo_id = data.get("conversation_id")
+    message = data.get("message")
+
+    if not convo_id or not message:
+        raise HTTPException(
+            status_code=400,
+            detail="conversation_id and message are required"
+        )
 
     start_time = time.time()
 
     # Store user message
     store_message(convo_id, "user", message)
+
     history = get_history(convo_id)
 
     # Scam detection
@@ -68,7 +65,7 @@ def honeypot(data: dict, x_api_key: str = Header(None)):
         if is_scam:
             scam_sessions.add(convo_id)
 
-    # Agent engagement
+    # Agent activation
     if is_scam:
         reply = agent_reply(history)
         intel = extract_intel(history)
